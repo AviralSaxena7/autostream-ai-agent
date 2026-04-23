@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AutoStream AI Assistant</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>AutoStream AI Assistant</h1>
+            <p class="subtitle">AI-powered video editing assistant</p>
+        </header>
+
+        <div class="chat-area" id="chatArea">
+            <div class="welcome-msg">
+                <p>👋 Welcome! Ask me about AutoStream's plans, pricing, or features.</p>
+            </div>
+        </div>
+
+        <div id="leadStatus" class="lead-status" style="display:none;">
+            <span id="leadText"></span>
+        </div>
+
+        <form id="chatForm" class="input-area">
+            <input type="text" id="userInput" placeholder="Type your message..." autocomplete="off" required>
+            <button type="submit" id="sendBtn">Send</button>
+        </form>
+    </div>
+
+    <script>
+        let sessionId = null;
+        const chatArea = document.getElementById('chatArea');
+        const chatForm = document.getElementById('chatForm');
+        const userInput = document.getElementById('userInput');
+        const sendBtn = document.getElementById('sendBtn');
+        const leadStatus = document.getElementById('leadStatus');
+        const leadText = document.getElementById('leadText');
+
+        const INTENT_LABELS = {
+            greeting: 'Greeting',
+            inquiry: 'Product Inquiry',
+            high_intent: 'High Intent',
+            collecting: 'Collecting Details',
+            post_capture: 'Lead Captured'
+        };
+
+        function addMessage(role, content, intent) {
+            // Remove welcome message
+            const welcome = chatArea.querySelector('.welcome-msg');
+            if (welcome) welcome.remove();
+
+            const wrapper = document.createElement('div');
+            wrapper.className = 'message ' + role;
+
+            if (role === 'user' && intent) {
+                const badge = document.createElement('span');
+                badge.className = 'intent-badge intent-' + intent;
+                badge.textContent = INTENT_LABELS[intent] || intent;
+                wrapper.appendChild(badge);
+            }
+
+            const bubble = document.createElement('div');
+            bubble.className = 'bubble';
+            bubble.textContent = content;
+            wrapper.appendChild(bubble);
+
+            chatArea.appendChild(wrapper);
+            chatArea.scrollTop = chatArea.scrollHeight;
+        }
+
+        function updateLeadStatus(status) {
+            if (!status.collecting && !status.captured) {
+                leadStatus.style.display = 'none';
+                return;
+            }
+            leadStatus.style.display = 'block';
+            if (status.captured) {
+                leadText.textContent = '✅ Lead captured: ' + status.name + ' | ' + status.email + ' | ' + status.platform;
+                leadStatus.className = 'lead-status captured';
+            } else {
+                const parts = [];
+                parts.push('Name: ' + (status.name || '⏳'));
+                parts.push('Email: ' + (status.email || '⏳'));
+                parts.push('Platform: ' + (status.platform || '⏳'));
+                leadText.textContent = '🔄 Collecting — ' + parts.join(' | ');
+                leadStatus.className = 'lead-status collecting';
+            }
+        }
+
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const msg = userInput.value.trim();
+            if (!msg) return;
+
+            addMessage('user', msg);
+            userInput.value = '';
+            sendBtn.disabled = true;
+            sendBtn.textContent = '...';
+
+            try {
+                const res = await fetch('/chat', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ message: msg, session_id: sessionId })
+                });
+                const data = await res.json();
+
+                sessionId = data.session_id;
+
+                // Update intent badge on the last user message
+                const userMsgs = chatArea.querySelectorAll('.message.user');
+                const lastUser = userMsgs[userMsgs.length - 1];
+                if (lastUser && data.intent && !lastUser.querySelector('.intent-badge')) {
+                    const badge = document.createElement('span');
+                    badge.className = 'intent-badge intent-' + data.intent;
+                    badge.textContent = INTENT_LABELS[data.intent] || data.intent;
+                    lastUser.insertBefore(badge, lastUser.firstChild);
+                }
+
+                addMessage('assistant', data.reply);
+                updateLeadStatus(data.lead_status);
+            } catch (err) {
+                addMessage('assistant', 'Error: Could not reach the server.');
+            }
+
+            sendBtn.disabled = false;
+            sendBtn.textContent = 'Send';
+            userInput.focus();
+        });
+    </script>
+</body>
+</html>
